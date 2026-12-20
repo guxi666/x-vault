@@ -149,6 +149,42 @@ do_uninstall() {
   warn "已卸载程序文件。配置数据保留在 ${DATA_DIR}，如需彻底清空请手动执行: rm -rf ${DATA_DIR}"
 }
 
+configure_after_install() {
+  local pub_ip="$1"
+  local init_args=(--data-dir "${DATA_DIR}" --host "${pub_ip}" --xray-bin "${INSTALL_DIR}/bin/xray")
+
+  if [[ -r /dev/tty ]]; then
+    echo
+    local confirm=""
+    read -r -p "是否自定义面板账号、密码、端口、路径和监听方式？[Y/n]: " confirm </dev/tty || true
+    if [[ ! "${confirm}" =~ ^[Nn]$ ]]; then
+      local custom_user="" custom_pass="" custom_port="" custom_path="" listen_choice="" custom_listen=""
+
+      read -r -p "  1. 管理员账号（直接回车默认 admin）: " custom_user </dev/tty || true
+      read -r -p "  2. 管理员密码（直接回车自动生成 16 位随机强密码）: " custom_pass </dev/tty || true
+      read -r -p "  3. 面板访问端口（1-65535，直接回车随机生成）: " custom_port </dev/tty || true
+      read -r -p "  4. 访问路径（如 / 或 /my-panel，直接回车保留随机隐藏路径）: " custom_path </dev/tty || true
+      echo "  5. 选择面板监听方式："
+      echo "     [1] 公网直接访问 (0.0.0.0，像老版 x-ui 一样直接 IP:端口 打开，建议进面板开启 2FA)"
+      echo "     [2] 仅本机监听   (127.0.0.1，通过 SSH 隧道转发访问，公网扫不到，最安全)"
+      read -r -p "  请输入序号 [1/2，默认 1]: " listen_choice </dev/tty || true
+
+      case "${listen_choice}" in
+        2) custom_listen="127.0.0.1" ;;
+        *) custom_listen="0.0.0.0" ;;
+      esac
+
+      [[ -n "${custom_user}" ]]   && init_args+=(--user "${custom_user}")
+      [[ -n "${custom_pass}" ]]   && init_args+=(--password "${custom_pass}")
+      [[ -n "${custom_port}" ]]   && init_args+=(--port "${custom_port}")
+      [[ -n "${custom_path}" ]]   && init_args+=(--path "${custom_path}")
+      [[ -n "${custom_listen}" ]] && init_args+=(--listen "${custom_listen}")
+    fi
+  fi
+
+  "${BIN_PATH}" init "${init_args[@]}"
+}
+
 main() {
   if [[ "${1:-}" == "uninstall" ]]; then
     do_uninstall
@@ -168,10 +204,10 @@ main() {
 
   local pub_ip
   pub_ip="$(detect_public_ip)"
-  "${BIN_PATH}" init --data-dir "${DATA_DIR}" --host "${pub_ip}" --xray-bin "${INSTALL_DIR}/bin/xray"
+  configure_after_install "${pub_ip}"
 
   systemctl restart x-vault
-  info "x-vault 服务已启动！常用命令：x-vault status | x-vault reset-password | x-vault backup"
+  info "x-vault 服务已启动！常用命令：x-vault status | x-vault reset-password [账号] [密码] | x-vault set-port <端口>"
 }
 
 main "$@"

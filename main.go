@@ -73,10 +73,10 @@ func printUsage() {
 	fmt.Printf(`x-vault v%s — 安全、私密的 Xray-core 现代极简管理面板
 
 用法:
-  x-vault serve [--data-dir DIR]              启动面板与 Xray 守护进程
-  x-vault init  [--data-dir DIR] [--host IP]  初始化配置并打印随机凭据与访问方式
-  x-vault status [--data-dir DIR]             查看当前监听地址、端口与路径信息
-  x-vault reset-password [--data-dir DIR]     重新生成高强度随机管理员密码
+  x-vault serve [--data-dir DIR]                      启动面板与 Xray 守护进程
+  x-vault init  [--data-dir DIR] [--host IP] [...]    初始化并支持自定义账号/密码/端口/路径/监听地址
+  x-vault status [--data-dir DIR]                     查看当前监听地址、端口与路径信息
+  x-vault reset-password [USER] [PASS] [--data-dir]   自定义或随机重置管理员账号密码
   x-vault set-port <PORT> [--data-dir DIR]    修改面板端口
   x-vault set-path <PATH> [--data-dir DIR]    修改隐藏根路径（如 /p/mysecret）
   x-vault set-listen <ADDR> [--data-dir DIR]  切换监听地址（127.0.0.1 或 0.0.0.0）
@@ -100,16 +100,59 @@ func runInit(args []string) {
 	dataDir := fs.String("data-dir", defaultDataDir(), "数据目录")
 	host := fs.String("host", "", "公网 IP 或域名（用于生成订阅链接）")
 	xrayBin := fs.String("xray-bin", "", "Xray 可执行文件路径")
+	username := fs.String("user", "", "自定义管理员账号")
+	password := fs.String("password", "", "自定义管理员密码")
+	port := fs.Int("port", 0, "自定义面板端口")
+	basePath := fs.String("path", "", "自定义访问路径（如 / 或 /p/secret）")
+	listenAddr := fs.String("listen", "", "监听地址（127.0.0.1 或 0.0.0.0）")
 	_ = fs.Parse(args)
 
 	st, res := openStore(*dataDir)
-	if *host != "" || *xrayBin != "" {
+	shownPwd := res.PlainPassword
+
+	needUpdate := *host != "" || *xrayBin != "" || *username != "" || *password != "" || *port > 0 || *basePath != "" || *listenAddr != ""
+	if needUpdate {
 		_, err := st.UpdateSettings(func(c *model.PanelSettings) error {
 			if *host != "" {
-				c.ServerHost = *host
+				c.ServerHost = strings.TrimSpace(*host)
 			}
 			if *xrayBin != "" {
-				c.XrayBinPath = *xrayBin
+				c.XrayBinPath = strings.TrimSpace(*xrayBin)
+			}
+			if *username != "" {
+				c.Username = strings.TrimSpace(*username)
+			}
+			if *password != "" {
+				hash, err := security.HashPassword(*password)
+				if err != nil {
+					return err
+				}
+				c.PasswordHash = hash
+				sec, err := security.RandomHex(32)
+				if err != nil {
+					return err
+				}
+				c.SessionSecret = sec
+				shownPwd = *password
+			}
+			if *port > 0 {
+				if *port > 65535 {
+					return fmt.Errorf("无效端口号: %d", *port)
+				}
+				c.Port = *port
+			}
+			if *basePath != "" {
+				p := strings.TrimSpace(*basePath)
+				if !strings.HasPrefix(p, "/") {
+					p = "/" + p
+				}
+				if len(p) > 1 {
+					p = strings.TrimRight(p, "/")
+				}
+				c.BasePath = p
+			}
+			if *listenAddr != "" {
+				c.ListenAddr = strings.TrimSpace(*listenAddr)
 			}
 			return nil
 		})
@@ -118,7 +161,7 @@ func runInit(args []string) {
 		}
 	}
 	cfg := st.GetSettings()
-	printBootstrapInfo(cfg, res.PlainPassword, res.Created)
+	printBootstrapInfo(cfg, shownPwd, res.Created)
 }
 
 func printBootstrapInfo(cfg model.PanelSettings, plainPwd string, created bool) {
@@ -133,11 +176,15 @@ func printBootstrapInfo(cfg model.PanelSettings, plainPwd string, created bool) 
 		fmt.Println("  x-vault 当前面板访问信息")
 	}
 	fmt.Println("============================================================")
+	pathSuffix := cfg.BasePath
+	if pathSuffix == "/" {
+		pathSuffix = ""
+	}
 	fmt.Printf("  监听地址   : %s:%d\n", cfg.ListenAddr, cfg.Port)
-	fmt.Printf("  隐藏路径   : %s/\n", cfg.BasePath)
+	fmt.Printf("  访问路径   : %s/\n", pathSuffix)
 	fmt.Printf("  管理员账号 : %s\n", cfg.Username)
 	if plainPwd != "" {
-		fmt.Printf("  初始强密码 : %s\n", plainPwd)
+		fmt.Printf("  管理员密码 : %s\n", plainPwd)
 	}
 	if cfg.ListenAddr == "127.0.0.1" {
 		host := cfg.ServerHost
@@ -145,17 +192,17 @@ func printBootstrapInfo(cfg model.PanelSettings, plainPwd string, created bool) 
 			host = "<你的服务器IP>"
 		}
 		fmt.Println("------------------------------------------------------------")
-		fmt.Println("  [安全模式] 面板默认仅监听本机 127.0.0.1，公网无法探测。")
+		fmt.Println("  [安全模式] 面板仅监听本机 127.0.0.1，公网无法探测。")
 		fmt.Printf("  在本机终端执行 SSH 隧道转发：\n")
 		fmt.Printf("    ssh -N -L %d:127.0.0.1:%d root@%s\n", cfg.Port, cfg.Port, host)
 		fmt.Printf("  然后在本机浏览器打开：\n")
-		fmt.Printf("    %s://127.0.0.1:%d%s/\n", scheme, cfg.Port, cfg.BasePath)
+		fmt.Printf("    %s://127.0.0.1:%d%s/\n", scheme, cfg.Port, pathSuffix)
 	} else {
 		host := cfg.ServerHost
 		if host == "" {
 			host = "<你的服务器IP>"
 		}
-		fmt.Printf("  访问地址   : %s://%s:%d%s/\n", scheme, host, cfg.Port, cfg.BasePath)
+		fmt.Printf("  访问地址   : %s://%s:%d%s/\n", scheme, host, cfg.Port, pathSuffix)
 	}
 	fmt.Println("============================================================")
 }
@@ -217,18 +264,45 @@ func runStatus(args []string) {
 func runResetPassword(args []string) {
 	fs := flag.NewFlagSet("reset-password", flag.ExitOnError)
 	dataDir := fs.String("data-dir", defaultDataDir(), "数据目录")
-	_ = fs.Parse(args)
+	var positional []string
+	var flagArgs []string
+	for i := 0; i < len(args); i++ {
+		if strings.HasPrefix(args[i], "-") {
+			flagArgs = append(flagArgs, args[i])
+			if i+1 < len(args) && !strings.Contains(args[i], "=") {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+		} else {
+			positional = append(positional, args[i])
+		}
+	}
+	_ = fs.Parse(flagArgs)
 
 	st, _ := openStore(*dataDir)
-	newPwd, err := security.RandomPassword(16)
-	if err != nil {
-		log.Fatal(err)
+	var newUser, newPwd string
+	switch len(positional) {
+	case 0:
+		var err error
+		newPwd, err = security.RandomPassword(16)
+		if err != nil {
+			log.Fatal(err)
+		}
+	case 1:
+		newPwd = positional[0]
+	default:
+		newUser = strings.TrimSpace(positional[0])
+		newPwd = positional[1]
 	}
+
 	hash, err := security.HashPassword(newPwd)
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = st.UpdateSettings(func(c *model.PanelSettings) error {
+	updated, err := st.UpdateSettings(func(c *model.PanelSettings) error {
+		if newUser != "" {
+			c.Username = newUser
+		}
 		c.PasswordHash = hash
 		sec, err := security.RandomHex(32)
 		if err != nil {
@@ -240,7 +314,7 @@ func runResetPassword(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("管理员密码已重置为：%s\n请重启 x-vault 服务使会话失效立即生效。\n", newPwd)
+	fmt.Printf("管理员账号已更新为：%s\n管理员密码已更新为：%s\n请执行 systemctl restart x-vault 使改动生效。\n", updated.Username, newPwd)
 }
 
 func runSetPort(args []string) {

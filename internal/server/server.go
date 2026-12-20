@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	Version           = "1.0.2"
+	Version           = "1.0.3"
 	sessionCookieName = "xvault_session"
 	sessionTTL        = 24 * time.Hour
 )
@@ -499,7 +499,7 @@ func fillInboundDefaults(in *model.Inbound) error {
 	}
 	if in.Security == "reality" {
 		if in.Reality.Dest == "" {
-			in.Reality.Dest = "www.microsoft.com:443"
+			in.Reality.Dest = "addons.mozilla.org:443"
 		}
 		if len(in.Reality.ServerNames) == 0 {
 			in.Reality.ServerNames = []string{strings.Split(in.Reality.Dest, ":")[0]}

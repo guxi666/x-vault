@@ -71,9 +71,17 @@ func GenerateUUID() (string, error) {
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
-// GenerateRealityKeyPair creates an X25519 key pair in Xray-core RawURLEncoding format.
+// GenerateRealityKeyPair creates an X25519 key pair in exact Xray-core (`xray x25519`) clamped RawURLEncoding format.
 func GenerateRealityKeyPair() (privateKey string, publicKey string, err error) {
-	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", "", err
+	}
+	// RFC 7748 clamping matching Xray-core `xray x25519`
+	raw[0] &= 248
+	raw[31] &= 127
+	raw[31] |= 64
+	priv, err := ecdh.X25519().NewPrivateKey(raw)
 	if err != nil {
 		return "", "", err
 	}

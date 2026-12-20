@@ -109,12 +109,14 @@ func (m *Manager) Apply(state model.State) error {
 		return nil
 	}
 
-	// Validate config before restarting
+	// Validate config before restarting (capture BOTH stdout and stderr, and set XRAY_LOCATION_ASSET)
+	assetDir := filepath.Dir(binPath)
+	env := append(os.Environ(), "XRAY_LOCATION_ASSET="+assetDir)
 	testCmd := exec.Command(binPath, "run", "-test", "-c", state.Settings.XrayConfigPath)
-	var stderr bytes.Buffer
-	testCmd.Stderr = &stderr
-	if err := testCmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
+	testCmd.Env = env
+	out, err := testCmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
 		if msg == "" {
 			msg = err.Error()
 		}
@@ -144,7 +146,11 @@ func (m *Manager) start(binPath, configPath string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	var outBuf bytes.Buffer
 	cmd := exec.Command(binPath, "run", "-c", configPath)
+	cmd.Env = append(os.Environ(), "XRAY_LOCATION_ASSET="+filepath.Dir(binPath))
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &outBuf
 	if err := cmd.Start(); err != nil {
 		m.lastErr = err.Error()
 		return err
@@ -154,7 +160,7 @@ func (m *Manager) start(binPath, configPath string) error {
 	m.pid = cmd.Process.Pid
 	m.lastErr = ""
 
-	go func(c *exec.Cmd) {
+	go func(c *exec.Cmd, buf *bytes.Buffer) {
 		err := c.Wait()
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -163,13 +169,18 @@ func (m *Manager) start(binPath, configPath string) error {
 			m.pid = 0
 			m.cmd = nil
 			if err != nil {
-				m.lastErr = err.Error()
+				detail := strings.TrimSpace(buf.String())
+				if detail != "" {
+					m.lastErr = detail
+				} else {
+					m.lastErr = err.Error()
+				}
 			}
 		}
-	}(cmd)
+	}(cmd, &outBuf)
 
 	// Give process a brief moment to verify it didn't exit immediately
-	time.Sleep(80 * time.Millisecond)
+	time.Sleep(120 * time.Millisecond)
 	return nil
 }
 

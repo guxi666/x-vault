@@ -356,6 +356,13 @@
     toast("已生成新的 X25519 REALITY 密钥对");
   });
 
+  $("#in-reality-preset").addEventListener("change", () => {
+    const dom = $("#in-reality-preset").value;
+    if (!dom) return;
+    $("#in-reality-dest").value = `${dom}:443`;
+    $("#in-reality-sni").value = dom;
+  });
+
   async function openInboundEditor(existing, quickReality = false) {
     $("#inbound-modal-title").textContent = existing ? "编辑入站与多设备" : (quickReality ? "一键新建 VLESS-REALITY" : "新建自定义入站");
     if (existing) {
@@ -365,8 +372,8 @@
       $("#in-protocol").value = existing.protocol || "vless";
       $("#in-network").value = existing.network || "tcp";
       $("#in-security").value = existing.security || "none";
-      $("#in-reality-dest").value = existing.reality?.dest || "www.microsoft.com:443";
-      $("#in-reality-sni").value = (existing.reality?.server_names || ["www.microsoft.com"])[0];
+      $("#in-reality-dest").value = existing.reality?.dest || "addons.mozilla.org:443";
+      $("#in-reality-sni").value = (existing.reality?.server_names || ["addons.mozilla.org"])[0];
       $("#in-reality-priv").value = existing.reality?.private_key || "";
       $("#in-reality-pub").value = existing.reality?.public_key || "";
       $("#in-reality-sid").value = (existing.reality?.short_ids || [""])[0];
@@ -389,8 +396,9 @@
       $("#in-protocol").value = "vless";
       $("#in-network").value = "tcp";
       $("#in-security").value = "reality";
-      $("#in-reality-dest").value = "www.microsoft.com:443";
-      $("#in-reality-sni").value = "www.microsoft.com";
+      $("#in-reality-dest").value = "addons.mozilla.org:443";
+      $("#in-reality-sni").value = "addons.mozilla.org";
+      $("#in-reality-preset").value = "addons.mozilla.org";
       $("#in-reality-priv").value = keys.private_key;
       $("#in-reality-pub").value = keys.public_key;
       $("#in-reality-sid").value = keys.short_id;

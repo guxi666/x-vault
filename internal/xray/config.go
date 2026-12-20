@@ -43,7 +43,7 @@ func BuildConfig(state model.State) ([]byte, error) {
 				"tag":      "direct",
 				"protocol": "freedom",
 				"settings": map[string]any{
-					"domainStrategy": "UseIPv4v6",
+					"domainStrategy": "AsIs",
 				},
 			},
 			{
@@ -56,8 +56,16 @@ func BuildConfig(state model.State) ([]byte, error) {
 			"domainStrategy": "IPIfNonMatch",
 			"rules": []map[string]any{
 				{
-					"type":        "field",
-					"ip":          []string{"geoip:private"},
+					"type": "field",
+					"ip": []string{
+						"10.0.0.0/8",
+						"172.16.0.0/12",
+						"192.168.0.0/16",
+						"127.0.0.0/8",
+						"169.254.0.0/16",
+						"::1/128",
+						"fc00::/7",
+					},
 					"outboundTag": "block",
 				},
 			},
@@ -272,7 +280,7 @@ func buildStreamSettings(in model.Inbound) map[string]any {
 	case "reality":
 		dest := in.Reality.Dest
 		if dest == "" {
-			dest = "www.microsoft.com:443"
+			dest = "addons.mozilla.org:443"
 		}
 		serverNames := in.Reality.ServerNames
 		if len(serverNames) == 0 {

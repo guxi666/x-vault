@@ -317,12 +317,34 @@
           </div>
           <div class="row-2 mt-8">
             <label class="field">
+              <span>推荐伪装预设（一键填入）</span>
+              <select id="in-reality-preset">
+                <option value="">-- 选择推荐目标站（TLS 1.3 + H2） --</option>
+                <option value="addons.mozilla.org">addons.mozilla.org（火狐扩展站 · 冷门稳）</option>
+                <option value="swdist.apple.com">swdist.apple.com（苹果分发源 · 低延迟）</option>
+                <option value="www.amd.com">www.amd.com（AMD 官网 · 不扎堆）</option>
+                <option value="dl.google.com">dl.google.com（Google 下载源 · 极速）</option>
+                <option value="www.nvidia.com">www.nvidia.com（NVIDIA 官网）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>uTLS 指纹</span>
+              <select id="in-reality-fp">
+                <option value="chrome">chrome</option>
+                <option value="safari">safari</option>
+                <option value="firefox">firefox</option>
+                <option value="random">random</option>
+              </select>
+            </label>
+          </div>
+          <div class="row-2 mt-8">
+            <label class="field">
               <span>Dest 目标站</span>
-              <input id="in-reality-dest" type="text" value="www.microsoft.com:443" />
+              <input id="in-reality-dest" type="text" value="addons.mozilla.org:443" />
             </label>
             <label class="field">
               <span>ServerName (SNI)</span>
-              <input id="in-reality-sni" type="text" value="www.microsoft.com" />
+              <input id="in-reality-sni" type="text" value="addons.mozilla.org" />
             </label>
           </div>
           <div class="row-2 mt-8">
@@ -339,15 +361,6 @@
             <label class="field">
               <span>ShortID</span>
               <input id="in-reality-sid" type="text" class="mono" />
-            </label>
-            <label class="field">
-              <span>uTLS 指纹</span>
-              <select id="in-reality-fp">
-                <option value="chrome">chrome</option>
-                <option value="safari">safari</option>
-                <option value="firefox">firefox</option>
-                <option value="random">random</option>
-              </select>
             </label>
           </div>
         </div>

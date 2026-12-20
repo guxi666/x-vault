@@ -63,15 +63,25 @@ func TestStealthPathAuthAndInboundFlow(t *testing.T) {
 		t.Fatal("expected session cookie")
 	}
 
-	// 5. Create VLESS-REALITY inbound with automatic keypair generation.
+	// 5. Configure bound autocert domain & verify default VLESS-WS-TLS inbound auto-fills SNI and cert paths.
+	setBody, _ := json.Marshal(map[string]any{
+		"tls_mode":   "autocert",
+		"tls_domain": "xui.example.com",
+	})
+	reqSet := httptest.NewRequest(http.MethodPut, base+"/api/settings", bytes.NewReader(setBody))
+	for _, c := range cookies {
+		reqSet.AddCookie(c)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, reqSet)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 updating settings, got %d: %s", rec.Code, rec.Body.String())
+	}
+
 	inBody, _ := json.Marshal(map[string]any{
-		"remark":   "Test-REALITY",
-		"port":     443,
-		"protocol": "vless",
-		"network":  "tcp",
-		"security": "reality",
-		"enabled":  true,
-		"sniffing": true,
+		"remark":  "Test-WS-TLS",
+		"port":    8443,
+		"enabled": true,
 	})
 	req := httptest.NewRequest(http.MethodPost, base+"/api/inbounds", bytes.NewReader(inBody))
 	for _, c := range cookies {
@@ -81,6 +91,30 @@ func TestStealthPathAuthAndInboundFlow(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected 201 creating inbound, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var createdResp struct {
+		Inbound struct {
+			Protocol string `json:"protocol"`
+			Network  string `json:"network"`
+			Security string `json:"security"`
+			SNI      string `json:"sni"`
+			CertFile string `json:"cert_file"`
+			KeyFile  string `json:"key_file"`
+			WSPath   string `json:"ws_path"`
+		} `json:"inbound"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &createdResp); err != nil {
+		t.Fatalf("decode inbound resp failed: %v", err)
+	}
+	wantCert := filepath.Join(dir, "certs", "xui.example.com")
+	if createdResp.Inbound.Protocol != "vless" || createdResp.Inbound.Network != "ws" || createdResp.Inbound.Security != "tls" {
+		t.Fatalf("expected default vless/ws/tls, got %+v", createdResp.Inbound)
+	}
+	if createdResp.Inbound.SNI != "xui.example.com" || createdResp.Inbound.CertFile != wantCert || createdResp.Inbound.KeyFile != wantCert {
+		t.Fatalf("expected auto-filled cert %q, got %+v", wantCert, createdResp.Inbound)
+	}
+	if createdResp.Inbound.WSPath == "" {
+		t.Fatal("expected auto-generated ws_path")
 	}
 
 	// 6. Universal subscription endpoint works with secret token, 404 with wrong token.

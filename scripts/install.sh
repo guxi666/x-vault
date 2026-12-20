@@ -56,7 +56,6 @@ install_xray() {
   info "下载官方最新 Xray-core (linux-${XRAY_ARCH})..."
   local tmp_dir
   tmp_dir="$(mktemp -d)"
-  trap 'rm -rf "${tmp_dir}"' RETURN
 
   local url="https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-${XRAY_ARCH}.zip"
   local dgst_url="${url}.dgst"
@@ -67,6 +66,7 @@ install_xray() {
     expected="$(awk '/SHA256/{print $2; exit}' "${tmp_dir}/xray.zip.dgst" || true)"
     actual="$(sha256sum "${tmp_dir}/xray.zip" | awk '{print $1}')"
     if [[ -n "${expected}" && "${expected}" != "${actual}" ]]; then
+      rm -rf "${tmp_dir}"
       error "Xray-core SHA256 校验失败！已中止安装。"
     fi
     info "Xray-core SHA256 校验通过"
@@ -77,12 +77,12 @@ install_xray() {
   install -m 0755 "${tmp_dir}/unpack/xray" "${INSTALL_DIR}/bin/xray"
   [[ -f "${tmp_dir}/unpack/geoip.dat" ]] && install -m 0644 "${tmp_dir}/unpack/geoip.dat" "${INSTALL_DIR}/bin/geoip.dat"
   [[ -f "${tmp_dir}/unpack/geosite.dat" ]] && install -m 0644 "${tmp_dir}/unpack/geosite.dat" "${INSTALL_DIR}/bin/geosite.dat"
+  rm -rf "${tmp_dir}"
 }
 
 install_xvault_binary() {
   local tmp_dir
   tmp_dir="$(mktemp -d)"
-  trap 'rm -rf "${tmp_dir}"' RETURN
 
   local bin_name="x-vault-linux-${ARCH}"
   local base_url="https://github.com/${REPO}/releases/latest/download"
@@ -90,21 +90,25 @@ install_xvault_binary() {
   info "尝试从 GitHub Releases 下载预编译包 (${bin_name}) 并验证 SHA256..."
   if curl -fsSL "${base_url}/${bin_name}" -o "${tmp_dir}/${bin_name}" && \
      curl -fsSL "${base_url}/checksums.txt" -o "${tmp_dir}/checksums.txt"; then
-    (cd "${tmp_dir}" && grep " ${bin_name}$" checksums.txt | sha256sum -c -) \
-      || error "x-vault 二进制 SHA256 校验失败！已中止安装。"
+    if ! (cd "${tmp_dir}" && grep " ${bin_name}$" checksums.txt | sha256sum -c -); then
+      rm -rf "${tmp_dir}"
+      error "x-vault 二进制 SHA256 校验失败！已中止安装。"
+    fi
     install -m 0755 "${tmp_dir}/${bin_name}" "${BIN_PATH}"
+    rm -rf "${tmp_dir}"
     info "x-vault 下载与校验成功"
     return
   fi
 
   warn "未检测到公开 Release，切换为从仓库源码现场透明编译（需要 Go 环境）..."
-  command -v go >/dev/null 2>&1 || error "未找到 Release 且本机未安装 Go，请先推送 GitHub Release 或安装 Go 1.22+"
+  command -v go >/dev/null 2>&1 || { rm -rf "${tmp_dir}"; error "未找到 Release 且本机未安装 Go，请先推送 GitHub Release 或安装 Go 1.22+"; }
   curl -fsSL "https://github.com/${REPO}/archive/refs/heads/main.tar.gz" -o "${tmp_dir}/src.tar.gz"
   tar -xzf "${tmp_dir}/src.tar.gz" -C "${tmp_dir}"
   local src_dir
   src_dir="$(find "${tmp_dir}" -maxdepth 1 -type d -name 'x-vault-*' | head -n 1)"
   (cd "${src_dir}" && CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "${BIN_PATH}" .)
   chmod 0755 "${BIN_PATH}"
+  rm -rf "${tmp_dir}"
   info "源码编译完成"
 }
 

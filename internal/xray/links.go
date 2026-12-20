@@ -42,7 +42,7 @@ func BuildClientLinks(in model.Inbound, host string) []ClientLink {
 			continue
 		}
 		name := in.Remark
-		if c.Email != "" {
+		if c.Email != "" && c.Email != "default" {
 			name = fmt.Sprintf("%s-%s", in.Remark, c.Email)
 		}
 		var uri string

@@ -8,7 +8,6 @@
     inbounds: [],
     settings: null,
     status: null,
-    editingClients: [],
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -162,7 +161,7 @@
         ? `<span class="badge badge-ok">运行中 (PID ${st.xray_pid})</span>`
         : `<span class="badge badge-warn">未运行</span>`;
       $("#m-xray-ver").textContent = st.xray_version || "未检测到内核";
-      $("#m-inbounds").textContent = `${st.total_inbounds} / ${st.total_clients}`;
+      $("#m-inbounds").textContent = `${st.total_inbounds} 个`;
       $("#m-active").textContent = `已启用 ${st.active_inbounds} 个入站`;
       $("#m-mem").textContent = st.sys_mem_total_mb > 0
         ? `${st.sys_mem_percent.toFixed(1)}% · ${st.mem_alloc_mb.toFixed(1)} MB`
@@ -251,12 +250,14 @@
       box.innerHTML = `
         <div class="empty-state">
           <h3>还没有代理入站</h3>
-          <p class="muted small mt-6">推荐点击右上角「一键新建 VLESS-REALITY」，免域名免证书，自动生成 X25519 密钥对与多设备二维码。</p>
+          <p class="muted small mt-6">推荐点击右上角「+ 一键新建 VLESS-WS-TLS」，已绑定域名会自动填入证书与密钥，单节点天然支持多端共用。</p>
         </div>`;
       return;
     }
     box.innerHTML = state.inbounds.map((inb) => {
-      const enabledClients = (inb.clients || []).filter((c) => c.enabled).length;
+      const extra = inb.network === "ws" && inb.ws_path
+        ? `<span class="muted small">路径 <strong class="mono">${escapeHtml(inb.ws_path)}</strong></span>`
+        : (inb.sni ? `<span class="muted small">SNI <strong>${escapeHtml(inb.sni)}</strong></span>` : "");
       return `
         <div class="inbound-card">
           <div>
@@ -268,13 +269,13 @@
               <span class="badge badge-info">${(inb.protocol || "").toUpperCase()}</span>
               <span class="badge badge-ok">${(inb.security || "none").toUpperCase()}</span>
               <span class="muted small">端口 <strong>${inb.port}</strong></span>
-              <span class="muted small">传输 <strong>${(inb.network || "tcp").toUpperCase()}</strong></span>
-              <span class="muted small">设备 <strong>${enabledClients}/${(inb.clients || []).length}</strong></span>
+              <span class="muted small">传输 <strong>${(inb.network || "ws").toUpperCase()}</strong></span>
+              ${extra}
             </div>
           </div>
           <div class="actions">
             <button class="btn btn-primary btn-sm" data-act="share" data-id="${inb.id}">二维码 / 链接</button>
-            <button class="btn btn-secondary btn-sm" data-act="edit" data-id="${inb.id}">编辑 / 多设备</button>
+            <button class="btn btn-secondary btn-sm" data-act="edit" data-id="${inb.id}">编辑</button>
             <button class="btn btn-danger btn-sm" data-act="del" data-id="${inb.id}">删除</button>
           </div>
         </div>`;
@@ -295,57 +296,42 @@
     return String(s || "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
   }
 
+  function autoFillTLSFromSettings() {
+    const s = state.settings;
+    if (!s || !s.auto_cert_file) return;
+    if (!$("#in-sni").value.trim() && s.auto_sni) $("#in-sni").value = s.auto_sni;
+    if (!$("#in-cert").value.trim()) $("#in-cert").value = s.auto_cert_file;
+    if (!$("#in-key").value.trim()) $("#in-key").value = s.auto_key_file || s.auto_cert_file;
+  }
+
   function updateProtocolSections() {
     const proto = $("#in-protocol").value;
     const net = $("#in-network").value;
     const sec = $("#in-security").value;
-    $("#sec-reality").classList.toggle("hidden", sec !== "reality" || proto === "socks" || proto === "http");
-    $("#sec-tls").classList.toggle("hidden", sec !== "tls" || proto === "socks" || proto === "http");
-    $("#sec-transport").classList.toggle("hidden", net === "tcp" || proto === "socks" || proto === "http");
+    const isPlainProxy = proto === "socks" || proto === "http";
+    $("#sec-reality").classList.toggle("hidden", sec !== "reality" || isPlainProxy);
+    $("#sec-tls").classList.toggle("hidden", sec !== "tls" || isPlainProxy);
+    $("#sec-transport").classList.toggle("hidden", net === "tcp" || isPlainProxy);
     $("#sec-ss").classList.toggle("hidden", proto !== "shadowsocks");
+    $("#sec-cred").classList.toggle("hidden", proto === "shadowsocks");
+    const needFlow = proto === "vless" && net === "tcp" && (sec === "reality" || sec === "tls");
+    $("#in-flow-wrap").classList.toggle("hidden", !needFlow);
+    if (!needFlow) {
+      $("#in-client-flow").value = "";
+    }
+    if (sec === "tls") {
+      autoFillTLSFromSettings();
+    }
   }
 
   ["#in-protocol", "#in-network", "#in-security"].forEach((s) => {
     $(s).addEventListener("change", updateProtocolSections);
   });
 
-  function renderClientsEditor() {
-    const box = $("#clients-editor");
-    box.innerHTML = state.editingClients.map((c, idx) => `
-      <div class="client-row">
-        <input type="text" placeholder="设备备注（如 iPhone）" value="${escapeHtml(c.email || "")}" data-cidx="${idx}" data-field="email" />
-        <input type="text" class="mono" placeholder="UUID / 密码（留空自动生成）" value="${escapeHtml(c.id || "")}" data-cidx="${idx}" data-field="id" />
-        <input type="text" class="mono" placeholder="Flow（如 xtls-rprx-vision）" value="${escapeHtml(c.flow || "")}" data-cidx="${idx}" data-field="flow" />
-        <button type="button" class="btn btn-danger btn-sm" data-crem="${idx}">移除</button>
-      </div>
-    `).join("");
-
-    box.querySelectorAll("input[data-cidx]").forEach((inp) => {
-      inp.addEventListener("input", () => {
-        const i = Number(inp.dataset.cidx);
-        state.editingClients[i][inp.dataset.field] = inp.value;
-      });
-    });
-    box.querySelectorAll("button[data-crem]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.editingClients.splice(Number(btn.dataset.crem), 1);
-        renderClientsEditor();
-      });
-    });
-  }
-
-  $("#btn-add-client").addEventListener("click", async () => {
+  $("#btn-gen-cred").addEventListener("click", async () => {
     const keys = await request("/inbounds/reality-keys", { method: "POST" });
-    const proto = $("#in-protocol").value;
-    const sec = $("#in-security").value;
-    const net = $("#in-network").value;
-    state.editingClients.push({
-      email: `device-${state.editingClients.length + 1}`,
-      id: proto === "shadowsocks" ? keys.ss_key : keys.uuid,
-      flow: proto === "vless" && net === "tcp" && (sec === "reality" || sec === "tls") ? "xtls-rprx-vision" : "",
-      enabled: true,
-    });
-    renderClientsEditor();
+    $("#in-client-id").value = keys.uuid;
+    toast("已生成新的连接凭证");
   });
 
   $("#btn-gen-reality").addEventListener("click", async () => {
@@ -363,15 +349,26 @@
     $("#in-reality-sni").value = dom;
   });
 
-  async function openInboundEditor(existing, quickReality = false) {
-    $("#inbound-modal-title").textContent = existing ? "编辑入站与多设备" : (quickReality ? "一键新建 VLESS-REALITY" : "新建自定义入站");
+  function pickAvailableCFPort() {
+    const used = new Set(state.inbounds.map((x) => x.port));
+    if (state.settings?.port) used.add(state.settings.port);
+    const cfPorts = [8443, 2053, 2083, 2087, 2096, 443];
+    for (const p of cfPorts) {
+      if (!used.has(p)) return p;
+    }
+    return 10000 + Math.floor(Math.random() * 40000);
+  }
+
+  async function openInboundEditor(existing, quickWS = false) {
+    if (!state.settings) await loadSettings();
+    $("#inbound-modal-title").textContent = existing ? "编辑入站节点" : (quickWS ? "一键新建 VLESS-WS-TLS" : "新建自定义入站");
     if (existing) {
       $("#in-id").value = existing.id;
       $("#in-remark").value = existing.remark || "";
       $("#in-port").value = existing.port;
       $("#in-protocol").value = existing.protocol || "vless";
-      $("#in-network").value = existing.network || "tcp";
-      $("#in-security").value = existing.security || "none";
+      $("#in-network").value = existing.network || "ws";
+      $("#in-security").value = existing.security || "tls";
       $("#in-reality-dest").value = existing.reality?.dest || "addons.mozilla.org:443";
       $("#in-reality-sni").value = (existing.reality?.server_names || ["addons.mozilla.org"])[0];
       $("#in-reality-priv").value = existing.reality?.private_key || "";
@@ -387,15 +384,18 @@
       $("#in-ss-pwd").value = existing.ss_password || "";
       $("#in-enabled").checked = !!existing.enabled;
       $("#in-sniffing").checked = existing.sniffing !== false;
-      state.editingClients = JSON.parse(JSON.stringify(existing.clients || []));
+      const firstClient = (existing.clients || [])[0] || {};
+      $("#in-client-id").value = firstClient.id || "";
+      $("#in-client-flow").value = firstClient.flow || "";
     } else {
       const keys = await request("/inbounds/reality-keys", { method: "POST" });
+      const randPath = `/ws-${keys.short_id.slice(0, 6)}`;
       $("#in-id").value = "";
-      $("#in-remark").value = quickReality ? "主力-VLESS-REALITY" : "新入站";
-      $("#in-port").value = quickReality ? 443 : (10000 + Math.floor(Math.random() * 40000));
+      $("#in-remark").value = quickWS ? "主力-VLESS-WS" : "新节点";
+      $("#in-port").value = quickWS ? pickAvailableCFPort() : (10000 + Math.floor(Math.random() * 40000));
       $("#in-protocol").value = "vless";
-      $("#in-network").value = "tcp";
-      $("#in-security").value = "reality";
+      $("#in-network").value = "ws";
+      $("#in-security").value = "tls";
       $("#in-reality-dest").value = "addons.mozilla.org:443";
       $("#in-reality-sni").value = "addons.mozilla.org";
       $("#in-reality-preset").value = "addons.mozilla.org";
@@ -403,36 +403,44 @@
       $("#in-reality-pub").value = keys.public_key;
       $("#in-reality-sid").value = keys.short_id;
       $("#in-reality-fp").value = "chrome";
-      $("#in-sni").value = "";
-      $("#in-cert").value = "";
-      $("#in-key").value = "";
-      $("#in-path").value = "";
+      $("#in-sni").value = state.settings?.auto_sni || "";
+      $("#in-cert").value = state.settings?.auto_cert_file || "";
+      $("#in-key").value = state.settings?.auto_key_file || "";
+      $("#in-path").value = randPath;
       $("#in-wshost").value = "";
       $("#in-ss-pwd").value = keys.ss_key;
       $("#in-enabled").checked = true;
       $("#in-sniffing").checked = true;
-      state.editingClients = [
-        { email: "Phone", id: keys.uuid, flow: "xtls-rprx-vision", enabled: true },
-      ];
+      $("#in-client-id").value = keys.uuid;
+      $("#in-client-flow").value = "";
     }
     updateProtocolSections();
-    renderClientsEditor();
     openModal("inbound-modal");
   }
 
-  $("#btn-quick-reality").addEventListener("click", () => openInboundEditor(null, true));
+  $("#btn-quick-ws").addEventListener("click", () => openInboundEditor(null, true));
   $("#btn-new-inbound").addEventListener("click", () => openInboundEditor(null, false));
 
   $("#inbound-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const id = $("#in-id").value;
+    const proto = $("#in-protocol").value;
     const net = $("#in-network").value;
+    const sec = $("#in-security").value;
+    const credId = $("#in-client-id").value.trim();
+    const flow = (proto === "vless" && net === "tcp" && (sec === "reality" || sec === "tls"))
+      ? $("#in-client-flow").value.trim()
+      : "";
+    const clients = proto === "shadowsocks"
+      ? []
+      : [{ id: credId, email: "default", flow, enabled: true }];
+
     const payload = {
       remark: $("#in-remark").value.trim(),
       port: Number($("#in-port").value),
-      protocol: $("#in-protocol").value,
+      protocol: proto,
       network: net,
-      security: $("#in-security").value,
+      security: sec,
       ws_path: net === "ws" || net === "xhttp" ? $("#in-path").value.trim() : "",
       ws_host: $("#in-wshost").value.trim(),
       grpc_service: net === "grpc" ? $("#in-path").value.trim() : "",
@@ -451,12 +459,7 @@
         short_ids: [$("#in-reality-sid").value.trim()],
         fingerprint: $("#in-reality-fp").value,
       },
-      clients: state.editingClients.map((c) => ({
-        id: (c.id || "").trim(),
-        email: (c.email || "device").trim(),
-        flow: (c.flow || "").trim(),
-        enabled: c.enabled !== false,
-      })),
+      clients,
     };
 
     try {
@@ -492,7 +495,7 @@
       } else {
         box.innerHTML = list.map((item, i) => `
           <div class="qr-card">
-            <strong>${escapeHtml(item.remark)} · ${escapeHtml(item.client_name || "默认设备")}</strong>
+            <strong>${escapeHtml(item.remark)}${item.client_name && item.client_name !== "default" ? " · " + escapeHtml(item.client_name) : ""}</strong>
             <canvas id="qr-canvas-${i}"></canvas>
             <div class="qr-uri">${escapeHtml(item.uri)}</div>
             <button type="button" class="btn btn-primary btn-sm btn-full" data-copy-idx="${i}">复制链接</button>

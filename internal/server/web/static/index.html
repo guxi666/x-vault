@@ -86,8 +86,8 @@
             <div class="metric-sub" id="m-xray-ver">--</div>
           </article>
           <article class="glass-card metric">
-            <div class="metric-label">入站 / 设备</div>
-            <div class="metric-val" id="m-inbounds">0 / 0</div>
+            <div class="metric-label">入站节点</div>
+            <div class="metric-val" id="m-inbounds">0</div>
             <div class="metric-sub" id="m-active">已启用 0 个</div>
           </article>
           <article class="glass-card metric">
@@ -117,11 +117,11 @@
         <div class="hero-header">
           <div>
             <h2>入站节点</h2>
-            <p class="subtitle">管理 VLESS-REALITY 与多协议入站，按设备独立分发二维码</p>
+            <p class="subtitle">默认 VLESS + WS + TLS（已绑域名自动填证书），单节点天然支持多客户端共用</p>
           </div>
           <div class="actions">
-            <button id="btn-quick-reality" class="btn btn-primary">+ 新建 VLESS-REALITY</button>
-            <button id="btn-new-inbound" class="btn btn-glass">+ 其他协议</button>
+            <button id="btn-quick-ws" class="btn btn-primary">+ 一键新建 VLESS-WS-TLS</button>
+            <button id="btn-new-inbound" class="btn btn-glass">+ 自定义协议</button>
           </div>
         </div>
 
@@ -294,8 +294,8 @@
           <label class="field">
             <span>传输</span>
             <select id="in-network">
+              <option value="ws">WebSocket（推荐）</option>
               <option value="tcp">TCP</option>
-              <option value="ws">WebSocket</option>
               <option value="grpc">gRPC</option>
               <option value="xhttp">XHTTP</option>
             </select>
@@ -303,8 +303,8 @@
           <label class="field">
             <span>安全层</span>
             <select id="in-security">
+              <option value="tls">TLS（自动证书推荐）</option>
               <option value="reality">REALITY</option>
-              <option value="tls">TLS</option>
               <option value="none">None</option>
             </select>
           </label>
@@ -366,10 +366,13 @@
         </div>
 
         <div id="sec-tls" class="sub-section hidden">
-          <div class="row-3">
+          <div class="sub-head">
+            <span>TLS 证书配置（检测到已绑定域名将自动填入）</span>
+          </div>
+          <div class="row-3 mt-8">
             <label class="field">
               <span>域名 SNI</span>
-              <input id="in-sni" type="text" placeholder="node.example.com" />
+              <input id="in-sni" type="text" placeholder="如 xui.example.com" />
             </label>
             <label class="field">
               <span>证书路径</span>
@@ -413,12 +416,21 @@
           </div>
         </div>
 
-        <div class="sub-section">
+        <div id="sec-cred" class="sub-section">
           <div class="sub-head">
-            <span>设备列表</span>
-            <button type="button" id="btn-add-client" class="btn btn-glass btn-sm">+ 添加设备</button>
+            <span>连接凭证（单节点支持手机、电脑等多客户端同时共用）</span>
+            <button type="button" id="btn-gen-cred" class="btn btn-glass btn-sm">随机生成</button>
           </div>
-          <div id="clients-editor" class="clients-editor mt-8"></div>
+          <div class="row-2 mt-8">
+            <label class="field">
+              <span>UUID / 密码（留空自动生成）</span>
+              <input id="in-client-id" type="text" class="mono" placeholder="自动生成 UUID" />
+            </label>
+            <label id="in-flow-wrap" class="field hidden">
+              <span>Flow（仅 TCP + REALITY / TLS 需要）</span>
+              <input id="in-client-flow" type="text" class="mono" placeholder="如 xtls-rprx-vision" />
+            </label>
+          </div>
         </div>
 
         <div class="row-2">

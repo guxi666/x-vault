@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	Version           = "1.0.3"
+	Version           = "1.0.4"
 	sessionCookieName = "xvault_session"
 	sessionTTL        = 24 * time.Hour
 )
@@ -473,18 +473,35 @@ func (s *Server) handleGenRealityKeys(w http.ResponseWriter) {
 	})
 }
 
-func fillInboundDefaults(in *model.Inbound) error {
+func (s *Server) autoTLSDefaults(cfg model.PanelSettings) (sni, certFile, keyFile string) {
+	switch cfg.TLSMode {
+	case "autocert":
+		if cfg.TLSDomain != "" {
+			p := filepath.Join(s.dataDir, "certs", cfg.TLSDomain)
+			return cfg.TLSDomain, p, p
+		}
+	case "custom":
+		if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
+			sni = cfg.TLSDomain
+			if sni == "" {
+				sni = cfg.ServerHost
+			}
+			return sni, cfg.TLSCertFile, cfg.TLSKeyFile
+		}
+	}
+	return "", "", ""
+}
+
+func (s *Server) fillInboundDefaults(in *model.Inbound, cfg model.PanelSettings) error {
 	if in.Protocol == "" {
 		in.Protocol = "vless"
 	}
 	in.Protocol = strings.ToLower(in.Protocol)
 	if in.Network == "" {
-		in.Network = "tcp"
+		in.Network = "ws"
 	}
 	if in.Security == "" {
-		if in.Protocol == "vless" {
-			in.Security = "reality"
-		} else if in.Protocol == "trojan" {
+		if in.Protocol == "vless" || in.Protocol == "trojan" {
 			in.Security = "tls"
 		} else {
 			in.Security = "none"
@@ -496,6 +513,22 @@ func fillInboundDefaults(in *model.Inbound) error {
 			return err
 		}
 		in.Port = p
+	}
+	if (in.Network == "ws" || in.Network == "xhttp") && in.WSPath == "" {
+		h, _ := security.RandomHex(3)
+		in.WSPath = "/ws-" + h
+	}
+	if in.Security == "tls" {
+		autoSNI, autoCert, autoKey := s.autoTLSDefaults(cfg)
+		if in.SNI == "" && autoSNI != "" {
+			in.SNI = autoSNI
+		}
+		if in.CertFile == "" && autoCert != "" {
+			in.CertFile = autoCert
+		}
+		if in.KeyFile == "" && autoKey != "" {
+			in.KeyFile = autoKey
+		}
 	}
 	if in.Security == "reality" {
 		if in.Reality.Dest == "" {
@@ -551,7 +584,7 @@ func fillInboundDefaults(in *model.Inbound) error {
 		in.Clients = []model.Client{
 			{
 				ID:        id,
-				Email:     "device-1",
+				Email:     "default",
 				Flow:      flow,
 				Enabled:   true,
 				CreatedAt: time.Now().UTC(),
@@ -568,6 +601,9 @@ func fillInboundDefaults(in *model.Inbound) error {
 				in.Clients[i].ID = u
 			}
 		}
+		if in.Network != "tcp" {
+			in.Clients[i].Flow = ""
+		}
 		if in.Clients[i].CreatedAt.IsZero() {
 			in.Clients[i].CreatedAt = time.Now().UTC()
 		}
@@ -581,7 +617,7 @@ func (s *Server) handleCreateInbound(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid inbound payload")
 		return
 	}
-	if err := fillInboundDefaults(&in); err != nil {
+	if err := s.fillInboundDefaults(&in, s.store.GetSettings()); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -630,7 +666,7 @@ func (s *Server) handleInboundItem(w http.ResponseWriter, r *http.Request, tail 
 			writeError(w, http.StatusBadRequest, "invalid inbound payload")
 			return
 		}
-		if err := fillInboundDefaults(&updated); err != nil {
+		if err := s.fillInboundDefaults(&updated, cfg); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -660,6 +696,7 @@ func (s *Server) handleInboundItem(w http.ResponseWriter, r *http.Request, tail 
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, cfg model.PanelSettings) {
+	autoSNI, autoCert, autoKey := s.autoTLSDefaults(cfg)
 	// Never return password hash, session secret, or TOTP secret directly.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"listen_addr":      cfg.ListenAddr,
@@ -674,6 +711,9 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, cfg model.PanelSetting
 		"tls_domain":       cfg.TLSDomain,
 		"tls_cert_file":    cfg.TLSCertFile,
 		"tls_key_file":     cfg.TLSKeyFile,
+		"auto_sni":         autoSNI,
+		"auto_cert_file":   autoCert,
+		"auto_key_file":    autoKey,
 		"privacy_no_log":   cfg.PrivacyNoLog,
 		"xray_log_level":   cfg.XrayLogLevel,
 		"theme":            cfg.Theme,

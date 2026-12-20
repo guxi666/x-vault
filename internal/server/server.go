@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	Version           = "1.0.1"
+	Version           = "1.0.2"
 	sessionCookieName = "xvault_session"
 	sessionTTL        = 24 * time.Hour
 )
@@ -222,8 +222,10 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request, rel string)
 		w.Header().Set("Cache-Control", "no-store")
 	case ".css":
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
 	case ".js":
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	_, _ = w.Write(data)
 }

@@ -55,6 +55,8 @@ func main() {
 		runSetPath(args)
 	case "set-listen":
 		runSetListen(args)
+	case "set-tls":
+		runSetTLS(args)
 	case "disable-2fa":
 		runDisable2FA(args)
 	case "gen-reality":
@@ -79,8 +81,9 @@ func printUsage() {
   x-vault reset-password [USER] [PASS] [--data-dir]   自定义或随机重置管理员账号密码
   x-vault set-port <PORT> [--data-dir DIR]    修改面板端口
   x-vault set-path <PATH> [--data-dir DIR]    修改隐藏根路径（如 /p/mysecret）
-  x-vault set-listen <ADDR> [--data-dir DIR]  切换监听地址（127.0.0.1 或 0.0.0.0）
-  x-vault disable-2fa [--data-dir DIR]        紧急关闭双因素认证（2FA）
+  x-vault set-listen <ADDR> [--data-dir DIR]          切换监听地址（127.0.0.1 或 0.0.0.0）
+  x-vault set-tls <DOMAIN|off> [--data-dir DIR]       开启自动 ACME HTTPS 证书或关闭 HTTPS
+  x-vault disable-2fa [--data-dir DIR]                紧急关闭双因素认证（2FA）
   x-vault gen-reality                         生成一组 X25519 REALITY 密钥对与 ShortID
   x-vault backup [--data-dir DIR]             立即备份配置到 backups/ 目录
   x-vault version                             查看版本号
@@ -105,12 +108,14 @@ func runInit(args []string) {
 	port := fs.Int("port", 0, "自定义面板端口")
 	basePath := fs.String("path", "", "自定义访问路径（如 / 或 /p/secret）")
 	listenAddr := fs.String("listen", "", "监听地址（127.0.0.1 或 0.0.0.0）")
+	tlsMode := fs.String("tls-mode", "", "HTTPS 模式（off / autocert / custom）")
+	tlsDomain := fs.String("tls-domain", "", "自动签发 HTTPS 证书的域名")
 	_ = fs.Parse(args)
 
 	st, res := openStore(*dataDir)
 	shownPwd := res.PlainPassword
 
-	needUpdate := *host != "" || *xrayBin != "" || *username != "" || *password != "" || *port > 0 || *basePath != "" || *listenAddr != ""
+	needUpdate := *host != "" || *xrayBin != "" || *username != "" || *password != "" || *port > 0 || *basePath != "" || *listenAddr != "" || *tlsMode != "" || *tlsDomain != ""
 	if needUpdate {
 		_, err := st.UpdateSettings(func(c *model.PanelSettings) error {
 			if *host != "" {
@@ -153,6 +158,19 @@ func runInit(args []string) {
 			}
 			if *listenAddr != "" {
 				c.ListenAddr = strings.TrimSpace(*listenAddr)
+			}
+			if *tlsDomain != "" {
+				d := strings.TrimSpace(*tlsDomain)
+				c.TLSDomain = d
+				if c.ServerHost == "" || *host == "" {
+					c.ServerHost = d
+				}
+				if *tlsMode == "" {
+					c.TLSMode = "autocert"
+				}
+			}
+			if *tlsMode != "" {
+				c.TLSMode = strings.ToLower(strings.TrimSpace(*tlsMode))
 			}
 			return nil
 		})
@@ -199,9 +217,13 @@ func printBootstrapInfo(cfg model.PanelSettings, plainPwd string, created bool) 
 		fmt.Printf("    %s://127.0.0.1:%d%s/\n", scheme, cfg.Port, pathSuffix)
 	} else {
 		host := cfg.ServerHost
+		if cfg.TLSMode == "autocert" && cfg.TLSDomain != "" {
+			host = cfg.TLSDomain
+		}
 		if host == "" {
 			host = "<你的服务器IP>"
 		}
+		fmt.Printf("  HTTPS 模式 : %s\n", cfg.TLSMode)
 		fmt.Printf("  访问地址   : %s://%s:%d%s/\n", scheme, host, cfg.Port, pathSuffix)
 	}
 	fmt.Println("============================================================")
@@ -384,6 +406,38 @@ func runSetListen(args []string) {
 		log.Fatal(err)
 	}
 	fmt.Printf("监听地址已更新为 %s，请重启服务生效。\n", addr)
+}
+
+func runSetTLS(args []string) {
+	if len(args) < 1 {
+		log.Fatal("用法: x-vault set-tls <域名|off> [--data-dir DIR]")
+	}
+	target := strings.TrimSpace(args[0])
+	fs := flag.NewFlagSet("set-tls", flag.ExitOnError)
+	dataDir := fs.String("data-dir", defaultDataDir(), "数据目录")
+	_ = fs.Parse(args[1:])
+
+	st, _ := openStore(*dataDir)
+	_, err := st.UpdateSettings(func(c *model.PanelSettings) error {
+		if strings.EqualFold(target, "off") {
+			c.TLSMode = "off"
+			c.TLSDomain = ""
+			return nil
+		}
+		c.TLSMode = "autocert"
+		c.TLSDomain = target
+		c.ListenAddr = "0.0.0.0"
+		c.ServerHost = target
+		return nil
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if strings.EqualFold(target, "off") {
+		fmt.Println("已关闭面板 HTTPS，请重启服务生效。")
+	} else {
+		fmt.Printf("已开启自动 ACME HTTPS 证书（域名：%s，监听已切为 0.0.0.0）。\n请确保 Cloudflare 解析使用灰云（仅 DNS）且放行 80 端口，重启服务后访问 https://%s:<端口>/ 即可自动签发。\n", target, target)
+	}
 }
 
 func runDisable2FA(args []string) {

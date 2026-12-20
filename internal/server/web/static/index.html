@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>X-Vault · 安全极简 Xray 管理面板</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="toast-container"></div>
+
+  <!-- Login Screen -->
+  <section id="login-view" class="login-wrap hidden">
+    <div class="login-card">
+      <div class="brand-head">
+        <div class="brand-mark">XV</div>
+        <div>
+          <h1>X-Vault</h1>
+          <p class="muted">安全、私密的 Xray-core 现代面板</p>
+        </div>
+      </div>
+      <form id="login-form" class="stack">
+        <label class="field">
+          <span>管理员账号</span>
+          <input id="login-user" type="text" autocomplete="username" value="admin" required />
+        </label>
+        <label class="field">
+          <span>密码</span>
+          <input id="login-pass" type="password" autocomplete="current-password" required />
+        </label>
+        <label id="login-totp-wrap" class="field hidden">
+          <span>2FA 动态验证码（6 位）</span>
+          <input id="login-totp" type="text" inputmode="numeric" maxlength="6" placeholder="000000" />
+        </label>
+        <p id="login-error" class="error-text hidden"></p>
+        <button type="submit" class="btn btn-primary btn-full">安全登录</button>
+      </form>
+      <div class="login-foot">
+        <span class="badge badge-ok">零外链</span>
+        <span class="badge badge-ok">防爆破锁定</span>
+        <span class="badge badge-ok">隐私零日志</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main App Shell -->
+  <div id="app-view" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand-row">
+          <div class="brand-mark small">XV</div>
+          <div>
+            <div class="brand-name">X-Vault</div>
+            <div id="panel-ver" class="muted tiny">v1.0.0</div>
+          </div>
+        </div>
+        <nav class="nav">
+          <button class="nav-item active" data-tab="dashboard">运行状态</button>
+          <button class="nav-item" data-tab="inbounds">入站列表</button>
+          <button class="nav-item" data-tab="security">安全与证书</button>
+          <button class="nav-item" data-tab="xray">Xray 配置</button>
+        </nav>
+      </div>
+      <div class="sidebar-foot">
+        <button id="theme-toggle" class="btn btn-ghost btn-sm btn-full">切换深色 / 浅色</button>
+        <button id="logout-btn" class="btn btn-ghost btn-sm btn-full danger-text">退出登录</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- Dashboard Tab -->
+      <section id="tab-dashboard" class="tab-panel">
+        <div class="page-head">
+          <div>
+            <h2>运行状态</h2>
+            <p class="muted">实时掌控 Xray 核心、主机资源与当前安全态势</p>
+          </div>
+          <div class="actions">
+            <button id="btn-copy-sub" class="btn btn-secondary">复制多设备订阅链接</button>
+            <button id="btn-restart-xray" class="btn btn-primary">重载 Xray 内核</button>
+          </div>
+        </div>
+
+        <div class="grid-4" id="metric-cards">
+          <div class="card metric">
+            <div class="muted small">Xray 内核状态</div>
+            <div class="metric-val" id="m-xray-state">--</div>
+            <div class="muted tiny" id="m-xray-ver">--</div>
+          </div>
+          <div class="card metric">
+            <div class="muted small">入站 / 多设备客户端</div>
+            <div class="metric-val" id="m-inbounds">0 / 0</div>
+            <div class="muted tiny" id="m-active">已启用 0 个入站</div>
+          </div>
+          <div class="card metric">
+            <div class="muted small">系统内存 / 面板占用</div>
+            <div class="metric-val" id="m-mem">--</div>
+            <div class="muted tiny" id="m-load">负载: --</div>
+          </div>
+          <div class="card metric">
+            <div class="muted small">运行平台 / 运行时长</div>
+            <div class="metric-val" id="m-uptime">--</div>
+            <div class="muted tiny" id="m-os">--</div>
+          </div>
+        </div>
+
+        <div class="card mt-16">
+          <div class="card-head">
+            <h3>安全与隐私体检</h3>
+            <span class="muted small">默认遵循最小暴露面原则</span>
+          </div>
+          <div class="posture-grid" id="posture-grid"></div>
+          <p id="xray-err-banner" class="warn-box hidden mt-12"></p>
+        </div>
+      </section>
+
+      <!-- Inbounds Tab -->
+      <section id="tab-inbounds" class="tab-panel hidden">
+        <div class="page-head">
+          <div>
+            <h2>入站列表</h2>
+            <p class="muted">保留经典单机直观管理，一键生成 VLESS-REALITY 与多设备分享二维码</p>
+          </div>
+          <div class="actions">
+            <button id="btn-quick-reality" class="btn btn-primary">+ 一键新建 VLESS-REALITY</button>
+            <button id="btn-new-inbound" class="btn btn-secondary">+ 自定义协议入站</button>
+          </div>
+        </div>
+
+        <div id="inbounds-list" class="inbound-list"></div>
+      </section>
+
+      <!-- Security & Certs Tab -->
+      <section id="tab-security" class="tab-panel hidden">
+        <div class="page-head">
+          <div>
+            <h2>安全与证书</h2>
+            <p class="muted">支持本地 SSH 隧道隐身模式、自动 Let's Encrypt 证书、隐藏路径与 2FA 双因素认证</p>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>访问模式、隐藏路径与自动证书</h3>
+            <form id="settings-form" class="stack mt-12">
+              <div class="row-2">
+                <label class="field">
+                  <span>面板监听模式</span>
+                  <select id="set-listen">
+                    <option value="127.0.0.1">仅本机 127.0.0.1（SSH 隧道，最隐蔽）</option>
+                    <option value="0.0.0.0">公网 0.0.0.0（建议配合自动 HTTPS）</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>面板端口</span>
+                  <input id="set-port" type="number" min="1" max="65535" required />
+                </label>
+              </div>
+              <div class="row-2">
+                <label class="field">
+                  <span>隐藏根路径（外部扫根路径返回 404）</span>
+                  <input id="set-basepath" type="text" placeholder="/p/a1b2c3d4" required />
+                </label>
+                <label class="field">
+                  <span>服务器公网 IP / 域名（用于生成分享链接）</span>
+                  <input id="set-host" type="text" placeholder="如 1.2.3.4 或 node.example.com" />
+                </label>
+              </div>
+              <div class="row-2">
+                <label class="field">
+                  <span>面板 HTTPS 证书模式</span>
+                  <select id="set-tls-mode">
+                    <option value="off">关闭（本地 SSH 隧道模式推荐）</option>
+                    <option value="autocert">自动 ACME 签发/续期（填域名即用）</option>
+                    <option value="custom">自定义证书文件路径</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>自动证书域名（需解析到本机 IP）</span>
+                  <input id="set-tls-domain" type="text" placeholder="panel.example.com" />
+                </label>
+              </div>
+              <div id="custom-cert-fields" class="row-2 hidden">
+                <label class="field">
+                  <span>证书路径 (.crt / .pem)</span>
+                  <input id="set-cert-file" type="text" placeholder="/etc/x-vault/cert.pem" />
+                </label>
+                <label class="field">
+                  <span>私钥路径 (.key)</span>
+                  <input id="set-key-file" type="text" placeholder="/etc/x-vault/key.pem" />
+                </label>
+              </div>
+              <label class="check-row">
+                <input id="set-nolog" type="checkbox" />
+                <span><strong>隐私零访问日志</strong>（关闭 Xray 客户端访问明细日志，不记录连接记录）</span>
+              </label>
+              <label class="check-row">
+                <input id="set-sub-enabled" type="checkbox" />
+                <span>启用多设备加密订阅链接</span>
+              </label>
+              <div class="sub-box">
+                <div class="muted tiny">当前订阅地址</div>
+                <div class="sub-row">
+                  <code id="set-sub-url" class="mono-pill">--</code>
+                  <button type="button" id="btn-rotate-sub" class="btn btn-secondary btn-sm">轮换令牌</button>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">保存配置</button>
+            </form>
+          </div>
+
+          <div class="stack">
+            <div class="card">
+              <h3>双因素认证（TOTP 2FA）</h3>
+              <p class="muted small mt-6">支持 Google Authenticator / Apple 密码 / 1Password / Authy，扫码即可开启。</p>
+              <div id="totp-status-box" class="mt-12"></div>
+            </div>
+
+            <div class="card">
+              <h3>修改管理员账号密码</h3>
+              <form id="pwd-form" class="stack mt-12">
+                <label class="field">
+                  <span>新用户名（留空保持不变）</span>
+                  <input id="pwd-user" type="text" />
+                </label>
+                <label class="field">
+                  <span>当前密码</span>
+                  <input id="pwd-cur" type="password" required />
+                </label>
+                <label class="field">
+                  <span>新密码（至少 10 位）</span>
+                  <input id="pwd-new" type="password" minlength="10" required />
+                </label>
+                <button type="submit" class="btn btn-secondary">更新账号密码</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Xray Config Preview Tab -->
+      <section id="tab-xray" class="tab-panel hidden">
+        <div class="page-head">
+          <div>
+            <h2>Xray 配置预览</h2>
+            <p class="muted">由面板实时生成的标准 Xray-core JSON 配置（自动注入隐私零日志与内网拦截规则）</p>
+          </div>
+          <div class="actions">
+            <button id="btn-refresh-cfg" class="btn btn-secondary">刷新预览</button>
+            <button id="btn-copy-cfg" class="btn btn-primary">复制 JSON</button>
+          </div>
+        </div>
+        <div class="card">
+          <pre id="xray-json-view" class="code-view">加载中...</pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Create / Edit Inbound -->
+  <div id="inbound-modal" class="modal hidden">
+    <div class="modal-backdrop" data-close="inbound-modal"></div>
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="inbound-modal-title">新建入站</h3>
+        <button class="icon-btn" data-close="inbound-modal">✕</button>
+      </div>
+      <form id="inbound-form" class="stack">
+        <input type="hidden" id="in-id" />
+        <div class="row-2">
+          <label class="field">
+            <span>备注名称</span>
+            <input id="in-remark" type="text" placeholder="如：主力-REALITY" required />
+          </label>
+          <label class="field">
+            <span>监听端口</span>
+            <input id="in-port" type="number" min="1" max="65535" required />
+          </label>
+        </div>
+        <div class="row-3">
+          <label class="field">
+            <span>协议</span>
+            <select id="in-protocol">
+              <option value="vless">VLESS（推荐）</option>
+              <option value="vmess">VMess</option>
+              <option value="trojan">Trojan</option>
+              <option value="shadowsocks">Shadowsocks 2022</option>
+              <option value="socks">SOCKS5</option>
+              <option value="http">HTTP</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>传输方式</span>
+            <select id="in-network">
+              <option value="tcp">TCP（REALITY 推荐）</option>
+              <option value="ws">WebSocket (WS)</option>
+              <option value="grpc">gRPC</option>
+              <option value="xhttp">XHTTP</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>安全层</span>
+            <select id="in-security">
+              <option value="reality">REALITY（免域名免证书）</option>
+              <option value="tls">TLS（域名证书）</option>
+              <option value="none">无（None）</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- REALITY Section -->
+        <div id="sec-reality" class="sub-section">
+          <div class="sub-head">
+            <span>REALITY 抗探测参数（借用正规大站 TLS 握手特征）</span>
+            <button type="button" id="btn-gen-reality" class="btn btn-secondary btn-sm">重新生成密钥对</button>
+          </div>
+          <div class="row-2 mt-8">
+            <label class="field">
+              <span>伪装目标（Dest）</span>
+              <input id="in-reality-dest" type="text" value="www.microsoft.com:443" />
+            </label>
+            <label class="field">
+              <span>ServerName（SNI）</span>
+              <input id="in-reality-sni" type="text" value="www.microsoft.com" />
+            </label>
+          </div>
+          <div class="row-2 mt-8">
+            <label class="field">
+              <span>PrivateKey（服务端私钥）</span>
+              <input id="in-reality-priv" type="text" class="mono" />
+            </label>
+            <label class="field">
+              <span>PublicKey（客户端公钥）</span>
+              <input id="in-reality-pub" type="text" class="mono" />
+            </label>
+          </div>
+          <div class="row-2 mt-8">
+            <label class="field">
+              <span>ShortID</span>
+              <input id="in-reality-sid" type="text" class="mono" />
+            </label>
+            <label class="field">
+              <span>uTLS 指纹</span>
+              <select id="in-reality-fp">
+                <option value="chrome">chrome</option>
+                <option value="safari">safari</option>
+                <option value="firefox">firefox</option>
+                <option value="random">random</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <!-- TLS Section -->
+        <div id="sec-tls" class="sub-section hidden">
+          <div class="row-3">
+            <label class="field">
+              <span>域名 SNI</span>
+              <input id="in-sni" type="text" placeholder="node.example.com" />
+            </label>
+            <label class="field">
+              <span>证书文件路径</span>
+              <input id="in-cert" type="text" placeholder="/etc/x-vault/certs/..." />
+            </label>
+            <label class="field">
+              <span>私钥文件路径</span>
+              <input id="in-key" type="text" placeholder="/etc/x-vault/certs/..." />
+            </label>
+          </div>
+        </div>
+
+        <!-- Transport WS / gRPC Section -->
+        <div id="sec-transport" class="sub-section hidden">
+          <div class="row-2">
+            <label class="field">
+              <span>WS / XHTTP 路径 或 gRPC ServiceName</span>
+              <input id="in-path" type="text" placeholder="/ws-secret" />
+            </label>
+            <label class="field">
+              <span>WS Host（可选）</span>
+              <input id="in-wshost" type="text" placeholder="cdn.example.com" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Shadowsocks Section -->
+        <div id="sec-ss" class="sub-section hidden">
+          <div class="row-2">
+            <label class="field">
+              <span>加密算法</span>
+              <select id="in-ss-method">
+                <option value="2022-blake3-aes-128-gcm">2022-blake3-aes-128-gcm（推荐）</option>
+                <option value="2022-blake3-aes-256-gcm">2022-blake3-aes-256-gcm</option>
+                <option value="aes-256-gcm">aes-256-gcm</option>
+                <option value="chacha20-ietf-poly1305">chacha20-ietf-poly1305</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>服务端主密钥（留空自动生成）</span>
+              <input id="in-ss-pwd" type="text" class="mono" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Multi-device Clients Section -->
+        <div class="sub-section">
+          <div class="sub-head">
+            <span>多设备客户端列表（每台设备独立标识，随时可单独开关或删除）</span>
+            <button type="button" id="btn-add-client" class="btn btn-secondary btn-sm">+ 添加设备</button>
+          </div>
+          <div id="clients-editor" class="clients-editor mt-8"></div>
+        </div>
+
+        <div class="row-2">
+          <label class="check-row">
+            <input id="in-enabled" type="checkbox" checked />
+            <span>启用此入站</span>
+          </label>
+          <label class="check-row">
+            <input id="in-sniffing" type="checkbox" checked />
+            <span>启用流量探测（Sniffing）</span>
+          </label>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn btn-ghost" data-close="inbound-modal">取消</button>
+          <button type="submit" class="btn btn-primary">保存并重载 Xray</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Share Links & Offline QR -->
+  <div id="share-modal" class="modal hidden">
+    <div class="modal-backdrop" data-close="share-modal"></div>
+    <div class="modal-box modal-sm">
+      <div class="modal-head">
+        <h3 id="share-modal-title">扫码导入（纯本地生成二维码）</h3>
+        <button class="icon-btn" data-close="share-modal">✕</button>
+      </div>
+      <div id="share-list" class="stack"></div>
+    </div>
+  </div>
+
+  <script src="qrcode.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
